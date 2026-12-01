@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+settings_file="$HOME/.claude/settings.json"
+saved_models_file="$HOME/.claude/agent-models.json"
+ledger_folder="$HOME/.cache/token-ledger/sessions"
+
+if ! command -v jq >/dev/null; then
+  echo "agent-model-audit needs jq on the PATH."
+  exit 1
+fi
+
+echo "== Settings"
+echo "GUARDS_DELEGATE_MODEL in this shell: ${GUARDS_DELEGATE_MODEL:-unset}"
+if [ -f "$settings_file" ]; then
+  jq -r '
+    "model: \(.model // "unset")",
+    (("GUARDS_DELEGATE_MODEL", "GUARDS_DELEGATE_POLICY", "CLAUDE_CODE_SUBAGENT_MODEL") as $setting_name
+      | "\($setting_name): \(.env[$setting_name] // "unset")")
+  ' "$settings_file"
+else
+  echo "no settings file"
+fi
+
+echo "== Saved agent models"
+if [ -f "$saved_models_file" ]; then
+  jq -r 'to_entries[] | "\(.key): \(.value)"' "$saved_models_file"
+else
+  echo "none saved"
+fi
+
+session_files=("$ledger_folder"/*.json)
+if [ ! -f "${session_files[0]}" ]; then
+  echo "no ledger sessions"
+  exit 0
+fi
+
+echo "== Subagent calls by agent and requested model"
+jq -s -r '
+  [.[] | .tasks[]?.workers[]?
+    | {agent: (.agentType // "unknown"), model: (.requestedModel // "none")}] as $calls
+  | ($calls
+      | group_by(.agent)
+      | map({
+          agent: .[0].agent,
+          count: length,
+          models: (group_by(.model) | map("\(.[0].model)=\(length)") | join(" "))
+        })
+      | sort_by(-.count)[]
+      | "\(.count) \(.agent) \(.models)"),
+    "reviewer calls: \($calls | map(select(.agent | test("reviewer"))) | length) of \($calls | length)"
+' "${session_files[@]}"
+
+echo "== Tokens by resolved model"
+jq -s -r '
+  def totals(usage_of):
+    map(usage_of // {} | to_entries[])
+    | group_by(.key)
+    | map("\(.[0].key) sessions=\(length) cacheRead=\(map(.value.cacheRead // 0) | add) cacheWrite=\(map(.value.cacheWrite // 0) | add) output=\(map(.value.output // 0) | add)")
+    | .[];
+  "main:", totals(.main), "subagents:", totals(.subagents)
+' "${session_files[@]}"

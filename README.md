@@ -18,6 +18,17 @@ The last line turns on the commit message check for this clone. Git does not cop
 | --- | --- |
 | `proxy-stream-check` | Sends one small request to an Anthropic API proxy twice, without `stream` and with `"stream": true`, and prints both responses. Shows whether the proxy treats the two differently. |
 | `proxy-stream-summary` | Runs `proxy-stream-check` for each model id you give it and prints only the lines that matter: status, `retry-after`, rate limit headers and error bodies. |
+| `agent-model-audit` | Prints which model each Claude Code subagent was asked to run on, from this machine's settings, saved agent models and token ledger. |
+
+### agent-model-audit
+
+```
+./agent-model-audit
+```
+
+It needs `jq` and takes no arguments. It reads `~/.claude/settings.json`, `~/.claude/agent-models.json` and `~/.cache/token-ledger/sessions/`, and changes nothing.
+
+It prints four sections: the model settings, the saved agent models, the subagent calls counted by agent and requested model with a reviewer count, and the tokens by model for main sessions and subagents. It prints no project names, paths or addresses, so the output is safe to share.
 
 ### proxy-stream-summary
 
